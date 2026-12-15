@@ -16,7 +16,7 @@ class Tests(unittest.TestCase):
         r=fixture(); f=h.features(r); m=h.evaluate(r,f,350,370,lambda x:True)
         self.assertEqual(m['n'],3)
     def test_research(self):
-        r=h.research(fixture()); self.assertEqual(r['tested'],12); self.assertTrue(0<=r['ml_score']<=1)
+        r=h.research(fixture()); self.assertEqual(r['tested'],24); self.assertTrue(0<=r['ml_score']<=1)
     def test_accounting(self):
         with patch.object(h,'STATE',h.initial()):
             h.STATE['cash']=9000; h.STATE['positions']['BTC']={'qty':10,'cost':1000}
@@ -33,7 +33,27 @@ class Tests(unittest.TestCase):
                 with self.assertRaises(HTTPError) as cm:urlopen(base+'/api/state')
                 self.assertEqual(cm.exception.code,401)
                 auth='Basic '+base64.b64encode(b'hunter:test-password-1234').decode()
-                with urlopen(Request(base+'/',headers={'Authorization':auth})) as r:self.assertIn(b'HUNTER AI',r.read())
+                with urlopen(Request(base+'/?utm_source=chatgpt.com',headers={'Authorization':auth})) as r:self.assertIn(b'HUNTER AI',r.read())
                 with urlopen(Request(base+'/api/state',headers={'Authorization':auth})) as r:self.assertIn(b'PAPER ONLY',r.read())
         finally:server.shutdown();server.server_close();thread.join()
+    def test_shadow(self):
+        rows=fixture(); r={'raw_signal':True,'qualified':False,'strategy':'test'}
+        with patch.object(h,'STATE',h.initial()):
+            h.shadow_observe('test',r,rows[:400],.001)
+            h.shadow_observe('test',r,rows[:400],.001)
+            self.assertEqual(len(h.STATE['shadow_pending']),1)
+            h.shadow_observe('test',{'raw_signal':False},rows[:405],.001)
+            self.assertEqual(len(h.STATE['shadow_journal']),1)
+            self.assertFalse(h.STATE['shadow_journal'][0]['qualified'])
+            self.assertEqual(h.STATE['equity'],10000)
+    def test_global_scope(self):
+        self.assertGreaterEqual(len(h.GLOBAL),90)
+        self.assertIn('ES=F',h.GLOBAL);self.assertIn('SPY',h.GLOBAL)
+    def test_daily_parse(self):
+        from datetime import datetime, timezone
+        t=1700000000; ts=[t+86400*i for i in range(300)]
+        q={k:[100]*300 for k in ['open','high','low','close','volume']}
+        payload={'chart':{'result':[{'timestamp':ts,'meta':{'exchangeTimezoneName':'UTC','currency':'USD'},'indicators':{'quote':[q]}}]}}
+        rows,cur,_=h.parse_daily(payload,datetime.fromtimestamp(ts[-1],timezone.utc))
+        self.assertEqual(len(rows),299);self.assertEqual(cur,'USD')
 if __name__=='__main__':unittest.main()
